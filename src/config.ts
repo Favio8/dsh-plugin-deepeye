@@ -9,41 +9,49 @@
  *   2. Provider-specific env var (auto-detected from `provider`)
  *   3. Generic `DEEPEYE_API_KEY` env var
  */
-import { z } from '@deepseek-ai/schemastery'
+import z from '@deepseek-ai/schemastery'
 
-export const Config = z.object({
-  /** Vision backend: 'openai' | 'gemini' | 'custom' */
-  provider: z.enum(['openai', 'gemini', 'custom']).default('openai'),
+/** Vision backend selector. */
+export type DeepeyeProvider = 'openai' | 'gemini' | 'custom'
 
+/** DeepEye plugin configuration. */
+export interface Config {
+  /** Vision backend. */
+  provider: DeepeyeProvider
   /**
-   * API key for the selected provider.
-   * If empty, falls back to env vars based on provider:
-   * - openai  → OPENAI_API_KEY
-   * - gemini  → GEMINI_API_KEY
-   * - custom  → DEEPEYE_API_KEY
+   * API key for the selected provider. If empty, falls back to env vars:
+   * openai → OPENAI_API_KEY, gemini → GEMINI_API_KEY, custom → DEEPEYE_API_KEY.
    */
-  apiKey: z.string().default(''),
-
+  apiKey: string
   /** Base URL override (for custom or self-hosted endpoints). */
-  baseUrl: z.string().default(''),
-
+  baseUrl: string
   /** Default vision model name. Empty = provider default. */
-  model: z.string().default(''),
-
+  model: string
   /** Enable result caching to reduce API calls. */
-  cacheEnabled: z.boolean().default(true),
-
+  cacheEnabled: boolean
   /** Max cache entries before eviction. */
-  cacheMaxSize: z.number().default(200),
-
+  cacheMaxSize: number
   /** Max image dimension (px). Larger images are resized before sending. */
-  maxImageDimension: z.number().default(1536),
-
+  maxImageDimension: number
   /** JPEG quality for preprocessing (1-100). */
+  jpegQuality: number
+}
+
+/** Runtime configuration schema for the DeepEye vision plugin. */
+export const Config: z<Config> = z.object({
+  provider: z.union(['openai', 'gemini', 'custom'] as const).default('openai')
+    .description('Vision backend: openai, gemini, or any OpenAI-compatible endpoint (custom)'),
+  apiKey: z.string().default('')
+    .description('API key; empty falls back to OPENAI_API_KEY / GEMINI_API_KEY / DEEPEYE_API_KEY by provider'),
+  baseUrl: z.string().default('')
+    .description('Base URL override for custom or self-hosted endpoints'),
+  model: z.string().default('')
+    .description('Vision model name; empty uses the provider default'),
+  cacheEnabled: z.boolean().default(true),
+  cacheMaxSize: z.number().default(200),
+  maxImageDimension: z.number().default(1536),
   jpegQuality: z.number().default(85),
 })
-
-export type Config = z.infer<typeof Config>
 
 /**
  * Resolve the effective API key from config + env vars.

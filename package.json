@@ -3,39 +3,46 @@
   "version": "0.1.0",
   "description": "DeepSeek Harness native plugin: vision capabilities for text-only LLMs (describe, OCR, VQA, layout analysis, clipboard)",
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/types/index.d.ts",
+  "main": "lib/index.mjs",
+  "types": "lib/index.d.mts",
   "exports": {
     ".": {
-      "types": "./lib/types/index.d.ts",
-      "default": "./lib/index.js"
-    }
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
   },
   "files": [
-    "lib/index.js",
-    "lib/types/**/*.d.ts",
+    "lib/index.mjs",
+    "lib/index.d.mts",
     "cordis.patch.yml"
   ],
   "dsh": {
-    "bundle": "./cordis.patch.yml"
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   },
   "scripts": {
-    "build": "tsc && tsup src/index.ts --format esm --dts",
+    "build": "tsdown",
+    "prepare": "tsdown",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=0.1.0"
-  },
-  "devDependencies": {
-    "@deepseek-ai/cordis": ">=0.1.0",
-    "@deepseek-ai/dsh-tools": ">=0.1.0",
-    "@deepseek-ai/schemastery": ">=0.1.0",
-    "typescript": "^5.5.0",
-    "tsup": "^8.0.0"
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": ">=0.1.0",
-    "sharp": "^0.33.0"
+    "@deepseek-ai/schemastery": "^3.18.1",
+    "sharp": "^0.35.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
+    "@deepseek-ai/schemastery": "^3.18.1",
+    "@types/node": "^22.20.0",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.9.0"
   },
   "keywords": [
     "deepseek-harness",

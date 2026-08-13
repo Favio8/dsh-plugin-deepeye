@@ -1,0 +1,22 @@
+# 智谱 GLM-4V（免费视觉模型）配置示例。
+#
+# 用法：把本文件内容合并到 dsh profile 的用户 patch 层：
+#   Windows: %USERPROFILE%\.dsh\profiles\web\cordis.patch.yml
+#   Linux/macOS: ~/.dsh/profiles/web/cordis.patch.yml
+#
+# 该层在所有 bundle 层之后应用，同 id 行以最后写入为准，因此这里
+# 完整重声明 deepeye-vision 行的 config。
+#
+# API Key：本配置不在 yaml 中写明文 key，依赖环境变量回退：
+#   provider 为 custom 时，插件自动读取 DEEPEYE_API_KEY。
+#   启动 dsh 前设置：
+#     PowerShell:  $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
+#     或永久写入系统环境变量。
+#   也可以直接在 config 中写 apiKey: '<key>'（不推荐入库）。
+- insert:
+    - id: deepeye-vision
+      name: dsh-plugin-deepeye
+      config:
+        provider: custom
+        baseUrl: https://open.bigmodel.cn/api/paas/v4
+        model: glm-4v-flash

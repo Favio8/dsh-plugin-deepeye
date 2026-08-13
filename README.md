@@ -14,14 +14,26 @@
 
 ## 安装
 
+本插件是一个标准 dsh **bundle**（声明了 `dsh.bundle.patch`），通过 dsh 的 profile 插件机制安装：
+
 ```bash
-npm install dsh-plugin-deepeye
+# 发布后（npm 安装）
+dsh plugin --profile web add dsh-plugin-deepeye
+
+# 本地开发时（从插件源码目录的上一级执行）
+dsh plugin --profile web add ./dsh-plugin-deepeye
 ```
 
-或使用 pnpm（在 dsh 项目中）：
+安装时 dsh 会：
+1. 首次使用自动初始化 profile（含 `@deepseek-ai/dsh-base`）
+2. 用 pnpm 把本包链接进 profile 目录
+3. 因本包声明了 `dsh.bundle`，自动追加到 `dsh.profile.bundles` 层叠
+
+验证与启动：
 
 ```bash
-pnpm add dsh-plugin-deepeye
+dsh --profile web --dump-config   # 确认出现 dsh-plugin-deepeye 层
+dsh web                           # web 是 --profile web 的别名
 ```
 
 ## 配置
@@ -77,6 +89,29 @@ export OPENAI_API_KEY=sk-xxx
     model: gemini-2.0-flash          # 可选，默认 gemini-2.0-flash
 ```
 
+### 使用智谱 GLM-4V（免费）
+
+智谱的 `glm-4v-flash` 是免费视觉模型，走 OpenAI-compatible 端点，对应 `provider: custom`。
+
+把 [`examples/zhipu-glm4v.cordis.patch.yml`](examples/zhipu-glm4v.cordis.patch.yml) 的内容合并到 profile 的用户 patch 层（`%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml`，Linux/macOS 为 `~/.dsh/profiles/web/cordis.patch.yml`）：
+
+```yaml
+- insert:
+    - id: deepeye-vision
+      name: dsh-plugin-deepeye
+      config:
+        provider: custom
+        baseUrl: https://open.bigmodel.cn/api/paas/v4
+        model: glm-4v-flash
+```
+
+API Key 通过环境变量提供（`custom` provider 自动读取 `DEEPEYE_API_KEY`）：
+
+```powershell
+# PowerShell
+$env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
+```
+
 ### 使用自定义端点
 
 适用于 vLLM、Ollama、LM Studio 等 OpenAI-compatible 服务：
@@ -109,23 +144,22 @@ export OPENAI_API_KEY=sk-xxx
 
 ## 启用方式
 
-### 方式一：--patch overlay（推荐开发时用）
-
-```bash
-dsh web --patch /path/to/dsh-plugin-deepeye/cordis.patch.yml
-```
-
-### 方式二：合并到 profile patch（持久化）
-
-将以下 `insert` 块合并到 `$DSH_HOME/profiles/<name>/cordis.patch.yml`：
+安装为 bundle 后（见上文「安装」），插件默认以 `provider: openai` 配置随 profile 自动加载。需要换后端或调整参数时，在 profile 的用户 patch 层重声明同 id 行（同 id 以最后写入为准）：
 
 ```yaml
+# %USERPROFILE%\.dsh\profiles\web\cordis.patch.yml
 - insert:
     - id: deepeye-vision
-      name: 'dsh-plugin-deepeye'
+      name: dsh-plugin-deepeye
       config:
         provider: openai
         apiKey: !!js process.env.OPENAI_API_KEY
+```
+
+开发期也可以不落盘，直接用 `--patch` 临时叠加：
+
+```bash
+dsh web --patch ./examples/zhipu-glm4v.cordis.patch.yml
 ```
 
 ## 提供的工具

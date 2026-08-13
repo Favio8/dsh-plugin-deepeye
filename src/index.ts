@@ -38,9 +38,9 @@ export function apply(ctx: Context, config: Config) {
 
   // ─── System Prompt Section ────────────────────────────────────────────
   ctx.systemPrompt.section({
-    id: 'deepeye-vision',
-    order: 80,
-    content: () =>
+    name: 'deepeye-vision',
+    order: 150,
+    text: () =>
       [
         '## Vision Capabilities (DeepEye)',
         '',
