@@ -29,6 +29,7 @@ export function createVisionAdapter(
         apiKey,
         baseUrl: config.baseUrl || undefined,
         model: effectiveModel,
+        maxTokens: config.maxTokens,
       })
 
     case 'gemini':
@@ -44,6 +45,7 @@ export function createVisionAdapter(
         apiKey,
         baseUrl: config.baseUrl,
         model: effectiveModel,
+        maxTokens: config.maxTokens,
       })
 
     default:

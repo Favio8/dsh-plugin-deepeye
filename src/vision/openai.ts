@@ -10,6 +10,7 @@ interface OpenAIAdapterOptions {
   apiKey: string
   baseUrl?: string
   model?: string
+  maxTokens?: number
 }
 
 const DEFAULT_MODEL = 'gpt-4o'
@@ -20,11 +21,13 @@ export class OpenAIAdapter implements VisionAdapter {
   private readonly apiKey: string
   private readonly baseUrl: string
   private readonly model: string
+  private readonly maxTokens: number
 
   constructor(options: OpenAIAdapterOptions) {
     this.apiKey = options.apiKey
     this.baseUrl = options.baseUrl || DEFAULT_BASE_URL
     this.model = options.model || DEFAULT_MODEL
+    this.maxTokens = options.maxTokens || 4096
   }
 
   async describe(
@@ -55,7 +58,7 @@ export class OpenAIAdapter implements VisionAdapter {
             ],
           },
         ],
-        max_tokens: 4096,
+        max_tokens: this.maxTokens,
       }),
       signal,
     })

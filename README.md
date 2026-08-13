@@ -1,4 +1,4 @@
-# dsh-plugin-deepeye
+# DeepEye Vision for DSH
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供视觉能力的原生 Cordis 插件。
 
@@ -96,13 +96,12 @@ export OPENAI_API_KEY=sk-xxx
 把 [`examples/zhipu-glm4v.cordis.patch.yml`](examples/zhipu-glm4v.cordis.patch.yml) 的内容合并到 profile 的用户 patch 层（`%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml`，Linux/macOS 为 `~/.dsh/profiles/web/cordis.patch.yml`）：
 
 ```yaml
-- insert:
-    - id: deepeye-vision
-      name: dsh-plugin-deepeye
-      config:
-        provider: custom
-        baseUrl: https://open.bigmodel.cn/api/paas/v4
-        model: glm-4v-flash
+- id: deepeye-vision
+  config:
+    provider: custom
+    baseUrl: https://open.bigmodel.cn/api/paas/v4
+    model: glm-4v-flash
+    maxTokens: 1024
 ```
 
 API Key 通过环境变量提供（`custom` provider 自动读取 `DEEPEYE_API_KEY`）：
@@ -140,20 +139,19 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
     cacheMaxSize: 200             # 缓存最大条目
     maxImageDimension: 1536     # 图片最大尺寸（超过自动缩放）
     jpegQuality: 85               # JPEG 压缩质量
+    maxTokens: 4096               # OpenAI-compatible 视觉模型最大输出 token
 ```
 
 ## 启用方式
 
-安装为 bundle 后（见上文「安装」），插件默认以 `provider: openai` 配置随 profile 自动加载。需要换后端或调整参数时，在 profile 的用户 patch 层重声明同 id 行（同 id 以最后写入为准）：
+安装为 bundle 后（见上文「安装」），插件默认以 `provider: openai` 配置随 profile 自动加载。需要换后端或调整参数时，在 profile 的用户 patch 层按 id 定向覆盖其 `config`：
 
 ```yaml
 # %USERPROFILE%\.dsh\profiles\web\cordis.patch.yml
-- insert:
-    - id: deepeye-vision
-      name: dsh-plugin-deepeye
-      config:
-        provider: openai
-        apiKey: !!js process.env.OPENAI_API_KEY
+- id: deepeye-vision
+  config:
+    provider: openai
+    apiKey: !!js process.env.OPENAI_API_KEY
 ```
 
 开发期也可以不落盘，直接用 `--patch` 临时叠加：

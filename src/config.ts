@@ -35,6 +35,8 @@ export interface Config {
   maxImageDimension: number
   /** JPEG quality for preprocessing (1-100). */
   jpegQuality: number
+  /** Maximum tokens returned by OpenAI-compatible vision endpoints. */
+  maxTokens: number
 }
 
 /** Runtime configuration schema for the DeepEye vision plugin. */
@@ -51,6 +53,8 @@ export const Config: z<Config> = z.object({
   cacheMaxSize: z.number().default(200),
   maxImageDimension: z.number().default(1536),
   jpegQuality: z.number().default(85),
+  maxTokens: z.number().default(4096)
+    .description('Maximum response tokens for OpenAI-compatible vision endpoints'),
 })
 
 /**
