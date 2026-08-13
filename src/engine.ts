@@ -5,6 +5,7 @@
  * → call adapter → cache write. Shared by all five vision tools.
  */
 import type { Config } from './config.ts'
+import { resolveApiKey } from './config.ts'
 import { VisionCache } from './cache.ts'
 import { parseImageSource, preprocessImage } from './image-utils.ts'
 import { createVisionAdapter } from './vision/factory.ts'
@@ -12,9 +13,11 @@ import { createVisionAdapter } from './vision/factory.ts'
 export class VisionEngine {
   private readonly cache: VisionCache
   private readonly config: Config
+  private readonly apiKey: string
 
   constructor(config: Config) {
     this.config = config
+    this.apiKey = resolveApiKey(config)
     this.cache = new VisionCache(config.cacheMaxSize)
   }
 
@@ -73,7 +76,7 @@ export class VisionEngine {
     }
 
     // 4. Call vision adapter
-    const adapter = createVisionAdapter(this.config, modelOverride)
+    const adapter = createVisionAdapter(this.config, this.apiKey, modelOverride)
     const result = await adapter.describe(processedData, processedMime, prompt, signal)
 
     // 5. Write to cache

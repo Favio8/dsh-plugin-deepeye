@@ -22,7 +22,7 @@ export class OpenAIAdapter implements VisionAdapter {
   private readonly model: string
 
   constructor(options: OpenAIAdapterOptions) {
-    this.apiKey = options.apiKey || process.env.OPENAI_API_KEY || ''
+    this.apiKey = options.apiKey
     this.baseUrl = options.baseUrl || DEFAULT_BASE_URL
     this.model = options.model || DEFAULT_MODEL
   }

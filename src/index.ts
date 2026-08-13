@@ -22,6 +22,17 @@ export const name = 'deepeye-vision'
 export const inject = ['tools', 'systemPrompt']
 export { Config }
 
+/** Check if image_source looks like a local file path (not URL/data URI). */
+function isLocalPath(source: string): boolean {
+  return !source.startsWith('data:') && !/^https?:\/\//i.test(source)
+}
+
+/** Shorten a path for display: keep filename + one parent dir. */
+function shortPath(source: string): string {
+  const parts = source.replace(/\\/g, '/').split('/')
+  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : source
+}
+
 export function apply(ctx: Context, config: Config) {
   const engine = new VisionEngine(config)
 
@@ -75,6 +86,23 @@ export function apply(ctx: Context, config: Config) {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: value }],
       },
+      presentCall(args) {
+        return {
+          card: 'generic',
+          title: `Describe image: ${shortPath(args.image_source)}`,
+          kind: 'read',
+          locations: isLocalPath(args.image_source)
+            ? [{ path: args.image_source }]
+            : undefined,
+        }
+      },
+      presentResult(args, result) {
+        return {
+          card: 'generic',
+          title: `Image described: ${shortPath(args.image_source)}`,
+          content: result.content,
+        }
+      },
       async execute(args, exec) {
         const prompt = args.prompt || DESCRIBE_PROMPT
         const result = await engine.run(
@@ -111,6 +139,23 @@ export function apply(ctx: Context, config: Config) {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: value }],
       },
+      presentCall(args) {
+        return {
+          card: 'generic',
+          title: `OCR: ${shortPath(args.image_source)}`,
+          kind: 'read',
+          locations: isLocalPath(args.image_source)
+            ? [{ path: args.image_source }]
+            : undefined,
+        }
+      },
+      presentResult(args, result) {
+        return {
+          card: 'generic',
+          title: `OCR extracted: ${shortPath(args.image_source)}`,
+          content: result.content,
+        }
+      },
       async execute(args, exec) {
         let prompt = OCR_PROMPT
         if (args.language && args.language !== 'auto') {
@@ -143,6 +188,23 @@ export function apply(ctx: Context, config: Config) {
       output: {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      presentCall(args) {
+        return {
+          card: 'generic',
+          title: `Ask: "${args.question.slice(0, 50)}"`,
+          kind: 'search',
+          locations: isLocalPath(args.image_source)
+            ? [{ path: args.image_source }]
+            : undefined,
+        }
+      },
+      presentResult(args, result) {
+        return {
+          card: 'generic',
+          title: `Vision answer: "${args.question.slice(0, 50)}"`,
+          content: result.content,
+        }
       },
       async execute(args, exec) {
         const prompt = `根据图片回答：${args.question}`
@@ -177,6 +239,24 @@ export function apply(ctx: Context, config: Config) {
       output: {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      presentCall(args) {
+        const detail = args.detail || 'basic'
+        return {
+          card: 'generic',
+          title: `Layout analysis (${detail}): ${shortPath(args.image_source)}`,
+          kind: 'read',
+          locations: isLocalPath(args.image_source)
+            ? [{ path: args.image_source }]
+            : undefined,
+        }
+      },
+      presentResult(args, result) {
+        return {
+          card: 'generic',
+          title: `Layout JSON: ${shortPath(args.image_source)}`,
+          content: result.content,
+        }
       },
       async execute(args, exec) {
         const detail = args.detail || 'basic'
@@ -228,6 +308,20 @@ export function apply(ctx: Context, config: Config) {
       output: {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      presentCall() {
+        return {
+          card: 'generic',
+          title: 'Analyze clipboard screenshot',
+          kind: 'read',
+        }
+      },
+      presentResult(_args, result) {
+        return {
+          card: 'generic',
+          title: 'Clipboard analysis result',
+          content: result.content,
+        }
       },
       async execute(args, exec) {
         // Platform-specific clipboard access (Windows PowerShell)

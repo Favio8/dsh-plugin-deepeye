@@ -26,19 +26,45 @@ pnpm add dsh-plugin-deepeye
 
 ## 配置
 
-在 `cordis.yml` 中添加插件配置，或通过 `--patch` 加载：
+### API Key 解析优先级
+
+插件支持多层 API Key 解析，用户可以选择最方便的方式：
+
+1. **cordis.yml 显式配置** — `config.apiKey: !!js process.env.XXX`
+2. **自动环境变量回退** — 根据 `provider` 自动匹配对应环境变量
+3. **通用变量** — `DEEPEYE_API_KEY`（适用于所有 provider）
+
+| provider | 自动回退的环境变量 |
+|---|---|
+| `openai` | `OPENAI_API_KEY` |
+| `gemini` | `GEMINI_API_KEY` |
+| `custom` | `DEEPEYE_API_KEY` |
+
+**最简配置**：只需设置环境变量，无需在 cordis.yml 中显式写 `apiKey`：
+
+```bash
+# .env 或系统环境变量
+export OPENAI_API_KEY=sk-xxx
+```
+
+```yaml
+# cordis.yml - 无需 apiKey 字段，自动从 OPENAI_API_KEY 读取
+- id: deepeye-vision
+  name: 'dsh-plugin-deepeye'
+  config:
+    provider: openai
+```
+
+### 使用 OpenAI
 
 ```yaml
 - id: deepeye-vision
   name: 'dsh-plugin-deepeye'
   config:
-    provider: openai                # 'openai' | 'gemini' | 'custom'
-    apiKey: !!js process.env.OPENAI_API_KEY
-    model: gpt-4o                   # 可选，不填使用后端默认
-    # baseUrl: ''                   # custom 端点或代理地址
-    # cacheEnabled: true
-    # maxImageDimension: 1536
-    # jpegQuality: 85
+    provider: openai
+    # apiKey: !!js process.env.OPENAI_API_KEY  # 可省略，自动回退
+    model: gpt-4o                    # 可选，默认 gpt-4o
+    # baseUrl: ''                    # 可选，代理或 Azure 端点
 ```
 
 ### 使用 Gemini
@@ -48,20 +74,37 @@ pnpm add dsh-plugin-deepeye
   name: 'dsh-plugin-deepeye'
   config:
     provider: gemini
-    apiKey: !!js process.env.GEMINI_API_KEY
-    model: gemini-2.0-flash
+    model: gemini-2.0-flash          # 可选，默认 gemini-2.0-flash
 ```
 
 ### 使用自定义端点
+
+适用于 vLLM、Ollama、LM Studio 等 OpenAI-compatible 服务：
 
 ```yaml
 - id: deepeye-vision
   name: 'dsh-plugin-deepeye'
   config:
     provider: custom
-    apiKey: !!js process.env.CUSTOM_API_KEY
-    baseUrl: http://localhost:8080/v1
-    model: qwen-vl-plus
+    baseUrl: http://localhost:8080/v1   # 必填：端点地址
+    model: qwen-vl-plus                 # 必填：模型名
+    # apiKey: !!js process.env.DEEPEYE_API_KEY  # 可省略
+```
+
+### 完整配置参考
+
+```yaml
+- id: deepeye-vision
+  name: 'dsh-plugin-deepeye'
+  config:
+    provider: openai              # 'openai' | 'gemini' | 'custom'
+    apiKey: ''                    # 留空则自动读 env（见上表）
+    baseUrl: ''                   # custom 端点或代理地址
+    model: ''                     # 留空使用 provider 默认模型
+    cacheEnabled: true            # 结果缓存开关
+    cacheMaxSize: 200             # 缓存最大条目
+    maxImageDimension: 1536     # 图片最大尺寸（超过自动缩放）
+    jpegQuality: 85               # JPEG 压缩质量
 ```
 
 ## 启用方式
@@ -104,11 +147,13 @@ dsh web --patch /path/to/dsh-plugin-deepeye/cordis.patch.yml
 
 ## 环境变量
 
-| 变量 | 用途 |
-|---|---|
-| `OPENAI_API_KEY` | OpenAI API Key（provider=openai 时） |
-| `GEMINI_API_KEY` | Gemini API Key（provider=gemini 时） |
-| `CUSTOM_API_KEY` | 自定义端点 Key（provider=custom 时） |
+复制 `.env.example` 为 `.env` 并填入你的 key：
+
+| 变量 | 用途 | 对应 provider |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI API Key | `openai` |
+| `GEMINI_API_KEY` | Gemini API Key | `gemini` |
+| `DEEPEYE_API_KEY` | 通用 Key / 自定义端点 | `custom` / 所有 |
 
 ## 开发
 
