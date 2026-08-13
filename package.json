@@ -1,0 +1,53 @@
+{
+  "name": "dsh-plugin-deepeye",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness native plugin: vision capabilities for text-only LLMs (describe, OCR, VQA, layout analysis, clipboard)",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": "./cordis.patch.yml"
+  },
+  "scripts": {
+    "build": "tsc && tsup src/index.ts --format esm --dts",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=0.1.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": ">=0.1.0",
+    "@deepseek-ai/dsh-tools": ">=0.1.0",
+    "@deepseek-ai/schemastery": ">=0.1.0",
+    "typescript": "^5.5.0",
+    "tsup": "^8.0.0"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": ">=0.1.0",
+    "sharp": "^0.33.0"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "cordis",
+    "vision",
+    "ocr",
+    "image-analysis",
+    "plugin"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

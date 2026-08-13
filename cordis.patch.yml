@@ -1,0 +1,10 @@
+# dsh-plugin-deepeye bundle patch
+# Registers the DeepEye vision plugin into the DSH composition.
+#
+# Usage (overlay):
+#   dsh web --patch /path/to/dsh-plugin-deepeye/cordis.patch.yml
+#
+# Or merge into a profile's cordis.patch.yml for persistence.
+- insert:
+    - id: deepeye-vision
+      name: 'dsh-plugin-deepeye'
