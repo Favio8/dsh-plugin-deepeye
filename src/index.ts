@@ -10,6 +10,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { Config } from './config.ts'
 import { VisionEngine } from './engine.ts'
+import { applyPasteCompat } from './paste-compat.ts'
 import {
   DESCRIBE_PROMPT,
   OCR_PROMPT,
@@ -19,8 +20,9 @@ import {
 } from './prompts.ts'
 
 export const name = 'deepeye-vision'
-export const inject = ['tools', 'systemPrompt']
+export const inject = ['tools', 'systemPrompt', 'llm', 'attachments']
 export { Config }
+export { applyPasteCompat } from './paste-compat.ts'
 
 /** Check if image_source looks like a local file path (not URL/data URI). */
 function isLocalPath(source: string): boolean {
@@ -35,6 +37,14 @@ function shortPath(source: string): string {
 
 export function apply(ctx: Context, config: Config) {
   const engine = new VisionEngine(config)
+
+  // ─── Paste compatibility (llm/stream waterfall) ───────────────────────
+  // Translates pasted image attachments into vision-translated text before
+  // text-only adapters (e.g. DeepSeek) reject them. 'auto' rewrites only when
+  // the target model lacks image input; set pasteCompat: 'off' to disable.
+  if (config.pasteCompat !== 'off') {
+    applyPasteCompat(ctx, config, engine)
+  }
 
   // ─── System Prompt Section ────────────────────────────────────────────
   ctx.systemPrompt.section({

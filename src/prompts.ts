@@ -15,6 +15,8 @@ export const OCR_PROMPT = '提取图片中所有文字，保持排版，不加�
 
 export const CLIPBOARD_DESCRIBE_PROMPT = `分析这张截图的内容：画面元素、界面文字、布局结构；如有异常（遮挡、错位、乱码、空白）请指出。`
 
+export const PASTE_DESCRIBE_PROMPT = `用户粘贴了一张图片。请详细描述图片内容：画面元素、界面文字、布局结构；如有异常（遮挡、错位、乱码、空白）也请指出。你的描述将作为该图片的替代文本提供给纯文本模型，请尽量完整、客观。`
+
 export const LAYOUT_BASIC_PROMPT = `分析这张 UI 截图的布局结构，返回 JSON。只返回 JSON，不加任何说明文字。
 JSON 格式：
 {"layout_type": "布局类型", "summary": "一句话描述", "elements": [{"type": "元素类型", "text": "文本内容", "position": {"x": 0, "y": 0, "width": 0, "height": 0}, "children": []}]}

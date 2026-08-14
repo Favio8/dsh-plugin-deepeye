@@ -37,6 +37,16 @@ export interface Config {
   jpegQuality: number
   /** Maximum tokens returned by OpenAI-compatible vision endpoints. */
   maxTokens: number
+  /**
+   * Paste-compat mode: how pasted image attachments are handled before they
+   * reach the LLM. DSH stores pasted images as durable attachments and puts an
+   * `image` content block in the user message; text-only adapters (DeepSeek)
+   * reject that block with UNSUPPORTED_CONTENT. When enabled, the plugin
+   * vision-translates the image into text and replays the rewritten request.
+   * `off` disables the hook entirely; `auto` translates only when the target
+   * model declares no image input modality; `force` always translates.
+   */
+  pasteCompat: 'off' | 'auto' | 'force'
 }
 
 /** Runtime configuration schema for the DeepEye vision plugin. */
@@ -55,6 +65,8 @@ export const Config: z<Config> = z.object({
   jpegQuality: z.number().default(85),
   maxTokens: z.number().default(4096)
     .description('Maximum response tokens for OpenAI-compatible vision endpoints'),
+  pasteCompat: z.union(['off', 'auto', 'force'] as const).default('auto')
+    .description('Paste-compat mode: pasted images are vision-translated into text before text-only adapters. off=disabled, auto=only when the target model lacks image input, force=always translate'),
 })
 
 /**

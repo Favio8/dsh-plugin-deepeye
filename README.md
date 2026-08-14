@@ -2,7 +2,7 @@
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供视觉能力的原生 Cordis 插件。
 
-让纯文本模型获得"眼睛"：图片描述、OCR 文字提取、视觉问答、UI 布局分析、剪贴板截图分析。
+让纯文本模型获得"眼睛"：图片描述、OCR 文字提取、视觉问答、UI 布局分析、剪贴板截图分析，以及**粘贴图片自动翻译**（在纯文本模型会话里直接粘贴图片也能发）。
 
 ## 特性
 
@@ -11,6 +11,7 @@
 - **智能预处理** — 自动缩放过大图片、转换 JPEG 以节省 token
 - **结果缓存** — LRU 缓存减少重复 API 调用
 - **System Prompt** — 自动注入提示段落，让模型知道何时使用视觉能力
+- **粘贴图片兼容** — 纯文本模型（如 DeepSeek）会话中直接粘贴图片，自动翻译成文字后交给模型（见下文 pasteCompat）
 
 ## 安装
 
@@ -140,7 +141,34 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
     maxImageDimension: 1536     # 图片最大尺寸（超过自动缩放）
     jpegQuality: 85               # JPEG 压缩质量
     maxTokens: 4096               # OpenAI-compatible 视觉模型最大输出 token
+    pasteCompat: auto             # 'off' | 'auto' | 'force'，粘贴图片兼容模式
 ```
+
+### 粘贴图片兼容（pasteCompat）
+
+DSH 前端原生支持把图片粘贴/拖拽进输入框（以附件形式存储，消息里是一个 `image` 引用块）。但有两道关卡会让带图消息发不出去：
+
+1. **宿主网关准入**：`dsh-host-apiproxy` 在发送时校验模型能力——DeepSeek 等纯文本模型被显式声明为不支持图片（`MODEL_DOES_NOT_SUPPORT_IMAGES`），前端直接提示"当前模型不支持图片"，请求根本不会发出
+2. **适配器拒绝**：即使消息提交成功，`dsh-llm-deepseek` 适配器也会拒绝 image 块（`UNSUPPORTED_CONTENT`）
+
+本插件通过两层机制解决：
+
+| 层 | 机制 |
+|---|---|
+| 准入 | 包装 `ctx.llm.resolveModelInfo`：纯文本模型的 `inputModalities` 报告为"未知"而非"明确不支持"，通过网关准入，图片消息得以进入会话 |
+| 翻译 | `llm/stream` 瀑布钩子：把 image 附件交给视觉后端翻译成文字，替换后重放请求——模型以文本形式"看到"图片 |
+
+| 模式 | 行为 |
+|---|---|
+| `off` | 不介入，粘贴图片行为与未安装插件时一致 |
+| `auto`（默认） | 仅当目标模型**不支持图片输入**时自动翻译；支持图片的模型（如 pi-ai）原样放行 |
+| `force` | 无论模型是否支持图片，一律翻译后重放 |
+
+- 翻译用的视觉后端与工具共用同一套配置（provider / apiKey / model / 缓存）
+- 视觉翻译失败时自动降级为友好提示文本，不会让会话报错
+- 仅改写含 `image` 块的请求，重放请求不含图片，不会重复改写
+- `resolveModelInfo` 包装有防重复标记（HMR 安全），且不改动模型路由与请求内容
+- 已实测：DeepSeek `deepseek-v4-flash` + 智谱 `glm-4v-flash`，粘贴截图后模型正常收到图片的文字翻译
 
 ## 启用方式
 
@@ -206,6 +234,7 @@ src/
 ├── cache.ts          # LRU 缓存
 ├── image-utils.ts    # 图片加载 + 预处理
 ├── prompts.ts        # 默认提示词
+├── paste-compat.ts   # 粘贴图片兼容：resolveModelInfo 能力包装（通过网关准入）+ llm/stream 瀑布钩子（图片→文字翻译重放）
 └── vision/
     ├── base.ts       # VisionAdapter 接口
     ├── openai.ts     # OpenAI 适配器
