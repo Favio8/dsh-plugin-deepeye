@@ -427,6 +427,7 @@ export function apply(ctx: Context, config: Config) {
     for (const dispose of [...disposers].reverse()) dispose()
     throw error
   }
+  }
 }
 
 /** Outcome of probing the system clipboard. */
