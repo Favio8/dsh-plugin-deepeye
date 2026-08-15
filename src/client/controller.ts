@@ -6,12 +6,20 @@
  * 由渲染机把 `hooks` 源变换为 `use<Name>` selector hook（dsh-client-web-react
  * 的 bindInjectHooks）。与官方 CardForm 的差异只在读写层：本卡不接 Host
  * settings 命名空间，读写走 Node half 提供的 `/api/deepeye-vision/*` 路由
- * （GET/POST config + GET models），组件契约（快照 store + edit/resetField/
- * save/discard/refresh/testVision）保持一致。
+ * （GET/POST config + GET models + POST test），组件契约（快照 store +
+ * edit/resetField/save/discard/refresh/testVision）保持一致。
  *
  * staged-save 语义与官方一致：edit 只暂存，save 一次写回，Host（Node half）
  * 回读为权威；写失败保留草稿可改。`apiKey` 永不进 UI：只暴露 `apiKeySet`
- * 布尔 + `keySource` 五态诊断。
+ * 布尔 + `keySource` 诊断。
+ *
+ * 两种显式模式（由供应商选择决定，无隐式回退）：
+ * - 引用模式：provider='pi-ai' + providerId（指向 llm-pi-ai.providers 路由，
+ *   端点/凭据运行时解析），保存写 {provider:'pi-ai', providerId, model, maxTokens}；
+ *   不落盘 baseUrl/apiKeyEnv（服务端恒丢弃），卡片不显示这两个字段
+ * - 自定义模式：provider='custom'（显式「自定义端点…」入口，如 GLM 等未配置
+ *   在模型页的供应商），保存写 {provider:'custom', baseUrl, apiKeyEnv, model,
+ *   maxTokens}；卡片显示 baseUrl（必填，空则阻止保存）+ apiKeyEnv 输入框
  */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
 
@@ -33,7 +41,7 @@ const KEY_SOURCE_LABELS: Record<ApiKeySource, string> = {
 export interface VisionModelEntry {
   id: string
   label: string
-  /** 供应商 id（分组键；选择模型时随 provider 写回，非原生值由服务端译为 custom）。 */
+  /** 供应商 id（分组键；已配置供应商路由 id / 原生 openai|gemini / custom）。 */
   provider: string
   /** 供应商显示名（动态发现的 llm-pi-ai.providers 条目携带；静态清单可为空）。 */
   providerLabel?: string
@@ -47,14 +55,16 @@ export interface VisionModelEntry {
   api?: string
 }
 
-/** POST /config 对非原生 provider 的落盘注解（原生 provider 时响应为 null）。 */
+/** POST /config 对写回的落盘注解（原生 provider 时为 null）。 */
 export interface ProviderInfo {
-  /** 卡片请求的供应商 id。 */
+  /** 卡片请求的供应商 id（引用模式为 'pi-ai'）。 */
   requested: string
-  /** 实际落盘值（deepeye 适配器恒 OpenAI 兼容端点）。 */
-  persisted: 'custom'
+  /** 实际落盘值：'pi-ai'（引用）| 'custom'（自定义模式）。 */
+  persisted: 'pi-ai' | 'custom'
   /** configured = 本地已配置供应商（自动补凭据引用）；unknown = 未知供应商。 */
   kind: 'native' | 'configured' | 'unknown'
+  /** 引用模式的路由 id（persisted='pi-ai' 时携带）。 */
+  providerId?: string
 }
 
 /** 模型清单来源（GET /models 的 source）。 */
@@ -63,6 +73,7 @@ export type ModelsSource = 'discovery' | 'static'
 /** GET /config 返回的配置视图（apiKey 已被 Node half 红act为 apiKeySet）。 */
 export interface VisionCardConfigView {
   provider?: string
+  providerId?: string
   apiKeyEnv?: string
   baseUrl?: string
   model?: string
@@ -102,16 +113,16 @@ export interface VisionCardSnapshot {
   defaultModel: string | null
   /** 清单来源：'discovery' = 本地已配置供应商动态发现；'static' = 静态 fallback。 */
   modelsSource: ModelsSource | null
-  /** 最近一次保存对非原生 provider 的落盘注解（原生 provider / 未保存时为 null）。 */
+  /** 最近一次保存对写回的落盘注解（未保存时为 null）。 */
   providerInfo: ProviderInfo | null
   /** 服务端现成落盘说明文案（providerInfo 非 null 时携带）。 */
   providerNote: string | null
-  fields: Record<'provider' | 'model' | 'baseUrl' | 'apiKeyEnv' | 'maxTokens', FieldState>
-  /** 与当前 model 文本匹配的清单条目（自定义模型时为 null）。 */
+  fields: Record<'provider' | 'providerId' | 'model' | 'baseUrl' | 'apiKeyEnv' | 'maxTokens', FieldState>
+  /** 与当前 model 文本匹配的清单条目（清单外模型时为 null）。 */
   selectedModel: VisionModelEntry | null
   /** 最近一次操作的状态消息（错误或成功提示）。 */
   message: string | null
-  /** 测试识图按钮的状态。 */
+  /** 测试接口按钮的状态。 */
   test: { state: 'idle' | 'running' | 'ok' | 'error'; text: string }
 }
 
@@ -140,14 +151,15 @@ const numberField: FieldSpec = {
 
 const FIELD_SPECS: Record<string, FieldSpec> = {
   provider: textField,
+  providerId: textField,
   model: textField,
   baseUrl: textField,
   apiKeyEnv: textField,
   maxTokens: numberField,
 }
 
-/** 可写回字段顺序（POST body 稳定）。 */
-const FIELD_ORDER = ['provider', 'model', 'baseUrl', 'apiKeyEnv', 'maxTokens'] as const
+/** 可写回字段顺序（POST body 稳定；buildPlan 只写有草稿的字段）。 */
+const FIELD_ORDER = ['provider', 'providerId', 'model', 'baseUrl', 'apiKeyEnv', 'maxTokens'] as const
 
 interface InternalState {
   loading: boolean
@@ -233,19 +245,23 @@ export function createVisionCardController(): VisionCardInject {
   const project = (): VisionCardSnapshot => {
     const fields = {
       provider: fieldState('provider'),
+      providerId: fieldState('providerId'),
       model: fieldState('model'),
       baseUrl: fieldState('baseUrl'),
       apiKeyEnv: fieldState('apiKeyEnv'),
       maxTokens: fieldState('maxTokens'),
     }
     const selectedModel = state.models.find((m) => m.id === fields.model.text) ?? null
+    // 自定义模式（provider='custom'）baseUrl 必填——空则阻止保存。
+    const invalid = Object.values(fields).some((f) => f.invalid)
+      || (fields.provider.text === 'custom' && fields.baseUrl.text.trim() === '')
     return {
       loading: state.loading,
       available: state.available,
       saving: state.saving,
       failed: state.failed,
       dirty: staged.size > 0,
-      invalid: Object.values(fields).some((f) => f.invalid),
+      invalid,
       apiKeySet: state.config?.apiKeySet === true,
       keySource: state.keySource,
       keySourceLabel: state.keySource !== null ? KEY_SOURCE_LABELS[state.keySource] : '',
@@ -366,17 +382,36 @@ export function createVisionCardController(): VisionCardInject {
     }
   }
 
+  /** 「测试接口」：调 Node half 轻量可达性探测（GET {baseUrl}/models + 有效 key，不打图不耗额度）。 */
   const testVision = async (): Promise<void> => {
     state.test = { state: 'running', text: '测试中…' }
     publish()
     try {
-      const res = await fetch(`${API_BASE}/models`, { headers: { accept: 'application/json' } })
-      const body = await res.json() as { ok?: boolean; message?: string; models?: VisionModelEntry[]; default?: string }
-      if (body.ok !== true) throw new Error(body.message ?? 'API 不可达')
-      const count = body.models?.length ?? 0
-      state.test = {
-        state: 'ok',
-        text: `API 可达：视觉模型清单 ${count} 项（默认 ${body.default ?? '—'}）。可在会话中调用 vision_* 工具验证识图。`,
+      const res = await fetch(`${API_BASE}/test`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      const body = await res.json() as {
+        ok?: boolean
+        reachable?: boolean
+        statusCode?: number | null
+        latencyMs?: number
+        provider?: string
+        providerId?: string
+        message?: string
+      }
+      // 最终契约（reachable/message 版）：ok 恒 true（HTTP 恒 200），结果看
+      // reachable；失败 = ok!==true || reachable!==true，文案一律读服务端
+      // message 原文（不静默、不包装）。两分支均落到末尾 publish()，防止
+      // 错误态不发布导致按钮卡「测试中…」。
+      if (body.ok !== true || body.reachable !== true) {
+        state.test = { state: 'error', text: body.message ?? '测试失败' }
+      } else {
+        state.test = {
+          state: 'ok',
+          text: `端点可达（HTTP ${body.statusCode ?? '—'}，${body.latencyMs ?? '—'}ms）`,
+        }
       }
     } catch (caught) {
       state.test = {
