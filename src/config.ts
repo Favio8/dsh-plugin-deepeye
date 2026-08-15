@@ -18,15 +18,23 @@ import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 
 /** Vision backend selector. */
-export type DeepeyeProvider = 'openai' | 'gemini' | 'custom'
+export type DeepeyeProvider = 'openai' | 'gemini' | 'custom' | 'pi-ai'
 
 /** DeepEye plugin configuration. */
 export interface Config {
   /** Vision backend. */
   provider: DeepeyeProvider
   /**
+   * pi-ai 引用模式（provider='pi-ai'）：llm-pi-ai.providers 的路由 id
+   * （如 opencode-go）。baseUrl/apiKey 不落快照，每次调用按 settings.yaml +
+   * pi-ai catalog + DSH 凭据运行时解析。
+   */
+  providerId: string
+  /**
    * API key for the selected provider. If empty, falls back to env vars:
    * openai → OPENAI_API_KEY, gemini → GEMINI_API_KEY, custom → DEEPEYE_API_KEY.
+   * pi-ai mode ignores this fallback — the key comes from the referenced
+   * route's apiKeyEnv (see src/pi-ai.ts).
    */
   apiKey: string
   /**
@@ -75,8 +83,10 @@ export interface Config {
 
 /** Runtime configuration schema for the DeepEye vision plugin. */
 export const Config: z<Config> = z.object({
-  provider: z.union(['openai', 'gemini', 'custom'] as const).default('openai')
-    .description('Vision backend: openai, gemini, or any OpenAI-compatible endpoint (custom)'),
+  provider: z.union(['openai', 'gemini', 'custom', 'pi-ai'] as const).default('openai')
+    .description('Vision backend: openai, gemini, pi-ai (reference a configured llm-pi-ai provider route), or any OpenAI-compatible endpoint (custom)'),
+  providerId: z.string().default('')
+    .description('pi-ai reference mode: llm-pi-ai.providers route id (e.g. opencode-go); baseUrl/apiKey resolved at call time from settings.yaml + pi-ai catalog + credentials'),
   apiKey: z.string().default('')
     .description('API key; empty falls back to OPENAI_API_KEY / GEMINI_API_KEY / DEEPEYE_API_KEY by provider'),
   apiKeyEnv: z.string().default('')
@@ -143,6 +153,9 @@ const PROVIDER_ENV: Record<DeepeyeProvider, string> = {
   openai: 'OPENAI_API_KEY',
   gemini: 'GEMINI_API_KEY',
   custom: 'DEEPEYE_API_KEY',
+  // pi-ai 模式的正式凭据链走 settings.yaml 路由 apiKeyEnv → env → 凭据
+  // （见 src/pi-ai.ts）；此处仅保留通用兜底，避免解析链崩溃。
+  'pi-ai': 'DEEPEYE_API_KEY',
 }
 
 /**

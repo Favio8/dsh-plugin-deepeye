@@ -35,6 +35,8 @@ export { createVisionCardApi, createVisionCardHandler } from './api.ts'
 export { clearDiscoveryCache, discoverFromProviders, discoverVisionModels, fetchProviderModels, findPiAiDataDir, readCatalogVisionModels, readConfiguredProviders } from './discovery.ts'
 export { DEFAULT_VISION_MODEL, VISION_MODEL_MANIFEST } from './models.ts'
 export { readDeepeyePatchConfig, writeDeepeyePatchConfig } from './patch-config.ts'
+export { findCatalogModelEntries, readCatalogProvider, resolvePiAiEndpoint, resolvePiAiKey, resolvePiAiKeyInfo } from './pi-ai.ts'
+export { probeVisionEndpoint } from './api.ts'
 export { resolveApiKey, resolveApiKeySource } from './config.ts'
 
 /** Check if image_source looks like a local file path (not URL/data URI). */

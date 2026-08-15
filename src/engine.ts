@@ -6,6 +6,7 @@
  */
 import type { Config } from './config.ts'
 import { resolveApiKey } from './config.ts'
+import { resolvePiAiEndpoint } from './pi-ai.ts'
 import { VisionCache } from './cache.ts'
 import { parseImageSource, preprocessImage } from './image-utils.ts'
 import { createVisionAdapter } from './vision/factory.ts'
@@ -98,6 +99,10 @@ export class VisionEngine {
 
     // 3. Cache lookup (key covers backend identity, image, prompt, model)
     const effectiveModel = modelOverride || this.config.model || ''
+    // pi-ai 引用模式：端点/模态/凭据按模型从 catalog 解析，模型必填。
+    if (this.config.provider === 'pi-ai' && effectiveModel === '') {
+      throw new Error('pi-ai 引用模式需要显式视觉模型（config.model 或 model 覆盖）——端点与模态按模型从 catalog 解析')
+    }
     const cacheKey = VisionCache.computeKey(
       this.endpointIdentity(),
       processedData,
@@ -110,7 +115,19 @@ export class VisionEngine {
     }
 
     // 4. Call vision adapter
-    const adapter = createVisionAdapter(this.config, this.apiKey, modelOverride)
+    let adapter
+    if (this.config.provider === 'pi-ai') {
+      // 每次调用解析（settings.yaml 路由 → catalog 协议段端点 → 凭据链），
+      // 不缓存快照：settings.yaml / 凭据变更即时生效。
+      const resolved = resolvePiAiEndpoint({
+        providerId: this.config.providerId,
+        model: effectiveModel,
+        apiKeyEnv: this.config.apiKeyEnv,
+      })
+      adapter = createVisionAdapter(this.config, '', modelOverride, resolved)
+    } else {
+      adapter = createVisionAdapter(this.config, this.apiKey, modelOverride)
+    }
     let result: string
     try {
       result = await adapter.describe(processedData, processedMime, prompt, signal)

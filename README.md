@@ -56,6 +56,7 @@ dsh web                           # web 是 --profile web 的别名
 | `openai` | `OPENAI_API_KEY` |
 | `gemini` | `GEMINI_API_KEY` |
 | `custom` | `DEEPEYE_API_KEY` |
+| `pi-ai` | 不走上表——按 `providerId` 引用的路由凭据链（见下） |
 
 **最简配置**：只需设置环境变量，无需在 cordis.yml 中显式写 `apiKey`：
 
@@ -147,17 +148,40 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
     # apiKey: !!js process.env.DEEPEYE_API_KEY  # 可省略
 ```
 
+### pi-ai 引用模式（provider=pi-ai）
+
+引用 DSH 本地已配置的 LLM 供应商路由（`$DSH_HOME/settings.yaml` 的 `llm-pi-ai.providers`），**不落 baseUrl / apiKey 快照**——每次识图调用按以下链路运行时解析：
+
+1. **路由**：`providerId` 指向 `llm-pi-ai.providers.<providerId>`（未知路由 → 明确报错）
+2. **端点**：`settings.yaml` 路由 `baseURL` 覆盖 > pi-ai catalog（`dist/providers/data/<providerId>.json`）按 api 协议段（`openai-completions`）的 `baseUrl`
+3. **模态校验**：目标模型在 catalog 中 `input` 必须含 `image`（纯文本模型 → 明确报错并列出实际模态）
+4. **凭据**：`apiKeyEnv`（显式配置 > 路由声明）→ 环境变量 → `$DSH_HOME/.credentials.yaml` 同名凭据回退
+
+引擎恒走 OpenAI-compatible 适配器；模型仅提供其他协议（如 `anthropic-messages`）时明确拒绝。
+
+```yaml
+# cordis.yml
+- id: deepeye-vision
+  config:
+    provider: pi-ai
+    providerId: opencode-go        # settings.yaml llm-pi-ai.providers 路由 id
+    model: mimo-v2.5               # 必填：按模型解析端点与校验模态
+    # baseUrl: ''                  # 不生效/不落盘：端点由运行时解析
+    # apiKeyEnv: ''                # 可选：显式覆盖路由的凭据引用
+```
+
 ### 完整配置参考
 
 ```yaml
 - id: deepeye-vision
   name: 'dsh-plugin-deepeye'
   config:
-    provider: openai              # 'openai' | 'gemini' | 'custom'
+    provider: openai              # 'openai' | 'gemini' | 'custom' | 'pi-ai'
+    providerId: ''                # pi-ai 引用模式：llm-pi-ai.providers 路由 id
     apiKey: ''                    # 留空则自动读 env（见上表）
     apiKeyEnv: ''                 # 可选：指定环境变量名读取 key（缺省回退 $DSH_HOME/.credentials.yaml 同名凭据）
-    baseUrl: ''                   # custom 端点或代理地址
-    model: ''                     # 留空使用 provider 默认模型
+    baseUrl: ''                   # custom 端点或代理地址（pi-ai 模式不生效）
+    model: ''                     # 留空使用 provider 默认模型（pi-ai 模式必填）
     cacheEnabled: true            # 结果缓存开关
     cacheMaxSize: 200             # 缓存最大条目
     cacheTtlSeconds: 86400        # 缓存条目有效期（秒，0 表示不过期）
@@ -201,10 +225,22 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
 | 路由 | 方法 | 说明 |
 |---|---|---|
 | `/api/deepeye-vision/config` | GET | 当前 patch 配置（`apiKey` 脱敏为 `apiKeySet`）+ key 来源（`keySource`：`apiKey` / `apiKeyEnv` / `credentials` / `env` / `none`）|
-| `/api/deepeye-vision/config` | POST | body `{config: {...}}` 合并写回 patch（白名单字段校验；`provider` 接受三态枚举 ∪ 动态发现清单供应商 id ∪ 任意非空字符串——非原生 provider 落为 `custom`，响应带 `providerInfo`/`providerNote` 标注，已配置供应商的 `apiKeyEnv` 未显式携带时自动补全）；profile patch 层被配置 HMR 监听，写后实时生效 |
+| `/api/deepeye-vision/config` | POST | body `{config: {...}}` 合并写回 patch（白名单字段校验；`provider` 接受四态枚举 ∪ 动态发现清单供应商 id ∪ 任意非空字符串——非原生 provider 落为 `custom`，响应带 `providerInfo`/`providerNote` 标注，已配置供应商的 `apiKeyEnv` 未显式携带时自动补全）；profile patch 层被配置 HMR 监听，写后实时生效 |
+
+POST 白名单：`provider`、`providerId`、`apiKey`、`apiKeyEnv`、`baseUrl`、`model`、`cacheEnabled`、`cacheMaxSize`、`maxImageDimension`、`jpegQuality`、`maxTokens`、`pasteCompat`。
+
+`provider=pi-ai` 写回语义：
+
+- `providerId` 必填（settings.yaml 的 `llm-pi-ai.providers` 路由 id），缺失 → 400
+- `baseUrl` 不落盘：无论卡片是否携带都被服务端丢弃（端点由运行时按 settings.yaml 路由 baseURL 覆盖 > catalog 协议段 baseUrl 解析）
+- `apiKeyEnv` 未显式携带时自动继承路由的凭据引用
+- `providerInfo` = `{ requested: 'pi-ai', persisted: 'pi-ai', kind: 'configured' | 'unknown', providerId }`；`providerNote` 说明引用模式（未知路由时提示识图调用会报错）
 | `/api/deepeye-vision/models` | GET | 动态发现的视觉模型清单 + `source` / `providers` 诊断（下拉数据源）|
+| `/api/deepeye-vision/test` | POST | 轻量可达性探测：用当前生效配置（含 pi-ai 引用模式运行时解析 + 模态校验）对供应商端点发 **GET {有效 baseUrl}/models**（带有效 key）——只验证端点可达 + 鉴权有效，**不发送图片、不消耗推理额度**；响应 `{ok, reachable, statusCode?, latencyMs?, provider?, providerId?, message?}`——`ok` 恒 true（HTTP 200）；`reachable:true` = 2xx 可达（`statusCode`/`latencyMs` 附带，`message` 为可达描述）；`reachable:false` = 失败（`message` 为清晰错误：key 缺失 / pi-ai 未知路由 / 纯文本模型模态校验 / custom 缺 baseUrl / gemini 无 OpenAI 兼容端点 / 鉴权 401/403 / 其他非 2xx / 超时 10s / 连接不可达；本地预检失败零网络请求、不带 statusCode/latencyMs）|
 
 写回只动 `- id: deepeye-vision` 条目块：注释与其他条目原样保留，未覆盖的 key 保持原值（含 `!!js` 表达式），条目不存在时自动追加。API key 永不回显。
+
+设置卡片「测试识图 API」按钮即调 `POST /test`（轻量可达性探测：验证端点与鉴权，不消耗推理额度）。
 
 ### 粘贴图片兼容（pasteCompat）
 
