@@ -8,11 +8,12 @@
  *
  * 两种显式模式（由供应商选择决定，无隐式回退）：
  * - 引用模式（默认入口）：供应商下拉 = 动态发现已配置供应商；选中后隐藏
- *   baseUrl/apiKeyEnv，保存写 {provider:'pi-ai', providerId, model, maxTokens}，
+ *   baseUrl/apiKey，保存写 {provider:'pi-ai', providerId, model, maxTokens}，
  *   一行说明「端点/凭据跟随模型页配置」
  * - 自定义模式（显式入口）：下拉底部「自定义端点…」；选中后显示 baseUrl
- *   （必填）+ apiKeyEnv 输入框，模型为文本输入（placeholder 常见备选），
- *   保存写 {provider:'custom', baseUrl, apiKeyEnv, model, maxTokens}
+ *   （必填）+ API Key 直接输入（password，可留空），模型为文本输入
+ *   （placeholder 常见备选），保存写 {provider:'custom', baseUrl, apiKey,
+ *   model, maxTokens}
  * - 「测试接口」：POST /test 轻量可达性探测（状态码 + 延迟），失败显示服务端原因
  * - 文案瘦身 + 无静默失败：保存/加载/测试/keySource=none 全部可见反馈
  */
@@ -159,7 +160,7 @@ export function VisionCard(props: VisionCardProps): ReactNode {
       props.edit('provider', 'pi-ai')
       props.edit('providerId', id)
       props.resetField('baseUrl')
-      props.resetField('apiKeyEnv')
+      props.resetField('apiKey')
     }
     props.edit('model', '')
   }
@@ -283,12 +284,13 @@ export function VisionCard(props: VisionCardProps): ReactNode {
                   {snapshot.fields.baseUrl.text.trim() === '' ? <span style={errorStyle}>接口地址必填。</span> : null}
                 </div>
                 <div style={fieldStyle}>
-                  <label style={fieldLabelStyle} htmlFor="deepeye-api-key-env">Key 环境变量</label>
+                  <label style={fieldLabelStyle} htmlFor="deepeye-api-key">API Key</label>
                   <Input
-                    id="deepeye-api-key-env"
-                    value={snapshot.fields.apiKeyEnv.text}
-                    placeholder="如 OPENCODE_GO_API_KEY"
-                    onChange={(e) => { props.edit('apiKeyEnv', e.target.value) }}
+                    id="deepeye-api-key"
+                    type="password"
+                    value={snapshot.fields.apiKey.text}
+                    placeholder="sk-…（可留空：走 DEEPEYE_API_KEY 或凭据链）"
+                    onChange={(e) => { props.edit('apiKey', e.target.value) }}
                   />
                 </div>
               </>

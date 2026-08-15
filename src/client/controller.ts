@@ -16,10 +16,11 @@
  * 两种显式模式（由供应商选择决定，无隐式回退）：
  * - 引用模式：provider='pi-ai' + providerId（指向 llm-pi-ai.providers 路由，
  *   端点/凭据运行时解析），保存写 {provider:'pi-ai', providerId, model, maxTokens}；
- *   不落盘 baseUrl/apiKeyEnv（服务端恒丢弃），卡片不显示这两个字段
+ *   不落盘 baseUrl/apiKey（服务端恒丢弃），卡片不显示这两个字段
  * - 自定义模式：provider='custom'（显式「自定义端点…」入口，如 GLM 等未配置
- *   在模型页的供应商），保存写 {provider:'custom', baseUrl, apiKeyEnv, model,
- *   maxTokens}；卡片显示 baseUrl（必填，空则阻止保存）+ apiKeyEnv 输入框
+ *   在模型页的供应商），保存写 {provider:'custom', baseUrl, apiKey, model,
+ *   maxTokens}；卡片显示 baseUrl（必填，空则阻止保存）+ API Key 直接输入
+ *   （可留空，走 DEEPEYE_API_KEY 或 apiKeyEnv/凭据链）
  */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
 
@@ -117,7 +118,7 @@ export interface VisionCardSnapshot {
   providerInfo: ProviderInfo | null
   /** 服务端现成落盘说明文案（providerInfo 非 null 时携带）。 */
   providerNote: string | null
-  fields: Record<'provider' | 'providerId' | 'model' | 'baseUrl' | 'apiKeyEnv' | 'maxTokens', FieldState>
+  fields: Record<'provider' | 'providerId' | 'model' | 'baseUrl' | 'apiKey' | 'maxTokens', FieldState>
   /** 与当前 model 文本匹配的清单条目（清单外模型时为 null）。 */
   selectedModel: VisionModelEntry | null
   /** 最近一次操作的状态消息（错误或成功提示）。 */
@@ -154,12 +155,12 @@ const FIELD_SPECS: Record<string, FieldSpec> = {
   providerId: textField,
   model: textField,
   baseUrl: textField,
-  apiKeyEnv: textField,
+  apiKey: textField,
   maxTokens: numberField,
 }
 
 /** 可写回字段顺序（POST body 稳定；buildPlan 只写有草稿的字段）。 */
-const FIELD_ORDER = ['provider', 'providerId', 'model', 'baseUrl', 'apiKeyEnv', 'maxTokens'] as const
+const FIELD_ORDER = ['provider', 'providerId', 'model', 'baseUrl', 'apiKey', 'maxTokens'] as const
 
 interface InternalState {
   loading: boolean
@@ -248,7 +249,7 @@ export function createVisionCardController(): VisionCardInject {
       providerId: fieldState('providerId'),
       model: fieldState('model'),
       baseUrl: fieldState('baseUrl'),
-      apiKeyEnv: fieldState('apiKeyEnv'),
+      apiKey: fieldState('apiKey'),
       maxTokens: fieldState('maxTokens'),
     }
     const selectedModel = state.models.find((m) => m.id === fields.model.text) ?? null
