@@ -29,7 +29,7 @@ export default [
     outDir: 'lib',
     dts: false,
     clean: false,
-    external: [/@deepseek-ai\/dsh-client-/, 'react'],
+    deps: { neverBundle: [/@deepseek-ai\/dsh-client-/, 'react'] },
     outputOptions: {
       entryFileNames: 'index.js',
       banner: 'window.__ModuleLoader__.load({ id: "dsh-plugin-deepeye", factory: (require) => { var module = { exports: {} }; var exports = module.exports;',
