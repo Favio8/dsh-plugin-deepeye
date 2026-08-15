@@ -46,8 +46,10 @@ dsh web                           # web 是 --profile web 的别名
 插件支持多层 API Key 解析，用户可以选择最方便的方式：
 
 1. **cordis.yml 显式配置** — `config.apiKey: !!js process.env.XXX`
-2. **自动环境变量回退** — 根据 `provider` 自动匹配对应环境变量
-3. **通用变量** — `DEEPEYE_API_KEY`（适用于所有 provider）
+2. **`apiKeyEnv` 指定的环境变量** — 如 `OPENCODE_GO_API_KEY`，优先于 provider 默认变量
+3. **DSH 凭据文件回退** — 环境变量未设置时，同名凭据从 `$DSH_HOME/.credentials.yaml` 读取（单行 YAML `NAME: value`，引号自动剥离），与 DSH 凭据服务约定一致，无需设置任何环境变量
+4. **provider 自动环境变量** — 根据 `provider` 自动匹配对应环境变量
+5. **通用变量** — `DEEPEYE_API_KEY`（适用于所有 provider）
 
 | provider | 自动回退的环境变量 |
 |---|---|
@@ -68,6 +70,23 @@ export OPENAI_API_KEY=sk-xxx
   name: 'dsh-plugin-deepeye'
   config:
     provider: openai
+```
+
+**凭据文件回退示例**：key 存在 `$DSH_HOME/.credentials.yaml`，环境变量不用设：
+
+```yaml
+# $DSH_HOME/.credentials.yaml（每行一条：NAME: value）
+OPENCODE_GO_API_KEY: sk-xxx
+```
+
+```yaml
+# cordis.yml
+- id: deepeye-vision
+  config:
+    provider: custom
+    baseUrl: https://opencode.ai/zen/go/v1
+    model: mimo-v2.5
+    apiKeyEnv: OPENCODE_GO_API_KEY   # 环境变量缺省时回退同名凭据
 ```
 
 ### 使用 OpenAI
@@ -136,6 +155,7 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
   config:
     provider: openai              # 'openai' | 'gemini' | 'custom'
     apiKey: ''                    # 留空则自动读 env（见上表）
+    apiKeyEnv: ''                 # 可选：指定环境变量名读取 key（缺省回退 $DSH_HOME/.credentials.yaml 同名凭据）
     baseUrl: ''                   # custom 端点或代理地址
     model: ''                     # 留空使用 provider 默认模型
     cacheEnabled: true            # 结果缓存开关
@@ -152,6 +172,39 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
 ```
 
 > 缓存键包含「provider + baseUrl + 图片 + prompt + model」：切换后端或模型不会误命中旧缓存；条目按 `cacheTtlSeconds` 过期。
+
+### 视觉模型清单（动态发现 + 静态回退）
+
+设置卡片的下拉数据来自**动态发现链路**（`src/discovery.ts`），静态精选清单（`src/models.ts`）仅作发现失败时的回退：
+
+1. 读 `$DSH_HOME/settings.yaml` 的 `llm-pi-ai.providers` —— 用户已配置的供应商路由（`id` / `apiKeyEnv` / `baseURL` / `displayName`，行级极简解析，无需 YAML 依赖）
+2. 每个已配置供应商的多模态模型：
+   - **pi-ai 内置路由**：读 dsh 安装内 `@earendil-works/pi-ai` 的 catalog 数据（`dist/providers/data/<provider>.json`，目录自动定位：`DEEPEYE_PI_AI_DATA` 环境变量覆盖 → `%APPDATA%/npm` 全局安装 → profile node_modules → require 解析），按 `input` 含 `image` 过滤——无网络、权威
+   - **自定义/未知供应商**（配置了 `baseURL`）：尽力而为 `GET {baseURL}/models`（OpenAI 兼容 listing，4s 超时）；listing 不披露模态，条目标 `modality: 'unknown'`（图像支持未知）
+   - 目录缺失/请求失败 → 该供应商跳过；全部失败 → 回退静态清单
+3. 结果带 60s 内存缓存；响应含 `source`（`discovery` / `static`）与逐供应商 `providers[].status`（`catalog` / `builtin` / `listing` / `failed` / `skipped`）诊断
+
+字段与卡片契约保持兼容：`id` / `label` / `provider` / `baseUrl` / `backend` / `free` / `notes`，动态条目另带 `providerLabel`（分组显示名）、`modality`、`api`（目录声明的线协议，如 `openai-completions` / `anthropic-messages`）。动态条目的 `provider` = 供应商 id（卡片按供应商分组）；写回时非原生 provider 自动落为 `custom` + 卡片携带的 `baseUrl`（deepeye 适配器恒走 OpenAI 兼容端点）。
+
+静态回退清单（opencode-go 8 + 智谱免费档 2 + OpenAI 2 + Gemini 1 + 开源 4，共 17 项）：
+
+- **opencode-go catalog（input 含 image）**，`baseUrl: https://opencode.ai/zen/go/v1`：`mimo-v2.5`（默认）、`qwen3.7-plus`、`qwen3.6-plus`、`kimi-k2.6`、`kimi-k2.7-code`、`kimi-k3`、`minimax-m3`、`grok-4.5`
+- **智谱免费档**，`baseUrl: https://open.bigmodel.cn/api/paas/v4`：`glm-4v-flash`、`glm-4.6v-flash`
+- **OpenAI**：`gpt-4o`、`gpt-4o-mini`
+- **Gemini**：`gemini-2.5-flash`
+- **开源模型（自托管 OpenAI-compatible 端点，baseUrl 由用户提供）**：`qwen2.5-vl-72b-instruct`、`qwen2.5-vl-7b-instruct`、`llama-3.2-90b-vision-instruct`、`llama-3.2-11b-vision-instruct`
+
+### 设置卡片 API
+
+宿主提供 web server（web profile 组合）时，插件挂载 `/api/deepeye-vision` 前缀路由（与 plugin-console 同款 patch 写回模式），供设置卡片读写 `$DSH_HOME/profiles/web/cordis.patch.yml` 的 `deepeye-vision` 段：
+
+| 路由 | 方法 | 说明 |
+|---|---|---|
+| `/api/deepeye-vision/config` | GET | 当前 patch 配置（`apiKey` 脱敏为 `apiKeySet`）+ key 来源（`keySource`：`apiKey` / `apiKeyEnv` / `credentials` / `env` / `none`）|
+| `/api/deepeye-vision/config` | POST | body `{config: {...}}` 合并写回 patch（白名单字段校验；`provider` 接受三态枚举 ∪ 动态发现清单供应商 id ∪ 任意非空字符串——非原生 provider 落为 `custom`，响应带 `providerInfo`/`providerNote` 标注，已配置供应商的 `apiKeyEnv` 未显式携带时自动补全）；profile patch 层被配置 HMR 监听，写后实时生效 |
+| `/api/deepeye-vision/models` | GET | 动态发现的视觉模型清单 + `source` / `providers` 诊断（下拉数据源）|
+
+写回只动 `- id: deepeye-vision` 条目块：注释与其他条目原样保留，未覆盖的 key 保持原值（含 `!!js` 表达式），条目不存在时自动追加。API key 永不回显。
 
 ### 粘贴图片兼容（pasteCompat）
 
@@ -244,8 +297,8 @@ pnpm run build      # 构建 lib/（tsdown）
 
 ```
 src/
-├── index.ts          # Cordis 插件入口 (name/inject/Config/apply)
-├── config.ts         # 配置 schema (schemastery)
+├── index.ts          # Cordis 插件入口 (name/inject/Config/apply) + 设置卡片路由挂载
+├── config.ts         # 配置 schema (schemastery) + resolveApiKey（apiKeyEnv / 凭据文件回退）+ key 来源诊断
 ├── engine.ts         # VisionEngine: 统一执行管道
 ├── cache.ts          # LRU 缓存
 ├── image-utils.ts    # 图片加载 + 预处理
@@ -253,6 +306,10 @@ src/
 ├── http.ts           # 超时/重试/退避 HTTP 封装
 ├── layout.ts         # 布局 JSON 健壮提取
 ├── prompts.ts        # 默认提示词
+├── models.ts         # 静态视觉模型清单（动态发现的 fallback）
+├── discovery.ts      # 模型动态发现：settings.yaml providers → pi-ai catalog（input 含 image）→ {baseURL}/models → 静态回退
+├── patch-config.ts   # cordis.patch.yml deepeye-vision 段读/写（plugin-console 同款行级 patch 编辑）
+├── api.ts            # 设置卡片 API：config 读/写路由 + 模型清单 + key 来源（key 脱敏）
 ├── paste-compat.ts   # 粘贴图片兼容：resolveModelInfo 能力包装（通过网关准入）+ llm/stream 瀑布钩子（图片→文字翻译重放）
 └── vision/
     ├── base.ts       # VisionAdapter 接口

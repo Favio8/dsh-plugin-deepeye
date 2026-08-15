@@ -1,8 +1,11 @@
 /**
  * dsh-plugin-deepeye — DeepSeek Harness native vision plugin.
  *
- * Registers five vision tools on `ctx.tools` and injects a system-prompt
- * section so the model knows when to use vision capabilities.
+ * Registers five vision tools on `ctx.tools`, injects a system-prompt
+ * section so the model knows when to use vision capabilities, and (when the
+ * host provides a web server) mounts the settings-card API at
+ * `/api/deepeye-vision/*` for config read/write routing and the vision
+ * model manifest.
  *
  * Cordis plugin shape: { name, inject, Config, apply(ctx, config) }
  */
@@ -10,6 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { createVisionCardApi, createVisionCardHandler, type HttpReqLike, type HttpResLike } from './api.ts'
 import { Config } from './config.ts'
 import { VisionEngine } from './engine.ts'
 import { applyPasteCompat } from './paste-compat.ts'
@@ -24,9 +28,14 @@ import {
 } from './prompts.ts'
 
 export const name = 'deepeye-vision'
-export const inject = ['tools', 'systemPrompt', 'llm', 'attachments']
+export const inject = ['tools', 'systemPrompt', 'llm', 'attachments', 'webServer']
 export { Config }
 export { applyPasteCompat } from './paste-compat.ts'
+export { createVisionCardApi, createVisionCardHandler } from './api.ts'
+export { clearDiscoveryCache, discoverFromProviders, discoverVisionModels, fetchProviderModels, findPiAiDataDir, readCatalogVisionModels, readConfiguredProviders } from './discovery.ts'
+export { DEFAULT_VISION_MODEL, VISION_MODEL_MANIFEST } from './models.ts'
+export { readDeepeyePatchConfig, writeDeepeyePatchConfig } from './patch-config.ts'
+export { resolveApiKey, resolveApiKeySource } from './config.ts'
 
 /** Check if image_source looks like a local file path (not URL/data URI). */
 function isLocalPath(source: string): boolean {
@@ -401,15 +410,43 @@ function applyPlugin(ctx: Context, config: Config, disposers: Array<() => void>)
         return `剪贴板图片分析结果：\n${result}`
       },
     }),
-  ))
+  )
+
+  // ─── Settings card API (config read/write + model manifest) ───────────
+  // Mounted when the host provides a web server (web profile combo):
+  //   GET  /api/deepeye-vision/config — current patch config + key source
+  //   POST /api/deepeye-vision/config — merge-write back to the profile
+  //                                      patch layer (live via config HMR)
+  //   GET  /api/deepeye-vision/models — vision model manifest / probe
+  // See src/api.ts for the implementation.
+  const webServer = (ctx as Context & { webServer?: WebServerLike }).webServer
+  if (webServer !== undefined) {
+    const disposeRoutes = webServer.register({
+      kind: 'prefix',
+      path: '/api/deepeye-vision',
+      handler: createVisionCardHandler(createVisionCardApi()),
+    })
+    console.log('[deepeye-vision] settings card API mounted at /api/deepeye-vision')
+    if (disposeRoutes !== undefined) disposers.push(disposeRoutes)
+  }
 
   let disposed = false
   return () => {
     if (disposed) return
     disposed = true
-    // Dispose in reverse registration order (listeners first, then tools).
+    // Dispose in reverse registration order (listeners first, then tools, then routes).
     for (const dispose of [...disposers].reverse()) dispose()
   }
+}
+
+/** Minimal webServer service shape (structural, matches the web combo). */
+interface WebServerLike {
+  register(route: {
+    kind: 'exact' | 'prefix'
+    path: string
+    handler: (req: HttpReqLike, res: HttpResLike) => void | Promise<void>
+  }): () => void
+}
 }
 
 /**
