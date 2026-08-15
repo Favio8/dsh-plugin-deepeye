@@ -10,7 +10,7 @@
  * Credentials are never exposed: `apiKey` is redacted to `apiKeySet` and the
  * resolved key source is reported without the key itself.
  */
-import { resolveApiKeySource, type ApiKeySource, type DeepeyeProvider } from './config.ts'
+import { resolveApiKey, resolveApiKeySource, type ApiKeySource, type DeepeyeProvider } from './config.ts'
 import { discoverVisionModels, readConfiguredProviders, type ModelDiscoveryResult } from './discovery.ts'
 import {
   DEFAULT_VISION_MODEL,
@@ -39,7 +39,7 @@ export type VisionCardConfigView = Omit<DeepeyePatchConfig, 'apiKey'> & { apiKey
 
 function toView(config: DeepeyePatchConfig): VisionCardConfigView {
   const { apiKey, ...rest } = config
-  return { ...rest, apiKeySet: typeof apiKey === 'string' && apiKey.length > 0 }
+  return { ...rest, apiKeySet: resolveApiKey(config) !== '' }
 }
 
 function effectiveProvider(config: DeepeyePatchConfig): DeepeyeProvider {

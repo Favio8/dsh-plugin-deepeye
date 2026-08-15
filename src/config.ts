@@ -150,7 +150,7 @@ const PROVIDER_ENV: Record<DeepeyeProvider, string> = {
  * Priority: config.apiKey > apiKeyEnv env var > apiKeyEnv credential in
  * `$DSH_HOME/.credentials.yaml` > provider-specific env > DEEPEYE_API_KEY.
  */
-export function resolveApiKey(config: Config): string {
+export function resolveApiKey(config: { apiKey?: string; apiKeyEnv?: string; provider?: string }): string {
   if (config.apiKey) return config.apiKey
   if (config.apiKeyEnv) {
     const direct = process.env[config.apiKeyEnv]
@@ -158,7 +158,8 @@ export function resolveApiKey(config: Config): string {
     const credential = readCredential(config.apiKeyEnv)
     if (credential !== null) return credential
   }
-  return process.env[PROVIDER_ENV[config.provider]] || process.env.DEEPEYE_API_KEY || ''
+  const provider = (config.provider ?? 'openai') as DeepeyeProvider
+  return process.env[PROVIDER_ENV[provider]] || process.env.DEEPEYE_API_KEY || ''
 }
 
 /**

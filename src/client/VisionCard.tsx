@@ -94,6 +94,14 @@ const selectStyle: CSSProperties = {
 }
 const actionsStyle: CSSProperties = { display: 'flex', justifyContent: 'flex-end', gap: 8 }
 const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }
+const detailsStyle: CSSProperties = { marginTop: 2 }
+const summaryStyle: CSSProperties = {
+  cursor: 'pointer',
+  fontSize: 13,
+  lineHeight: '20px',
+  color: 'var(--dsw-alias-label-secondary)',
+  userSelect: 'none',
+}
 
 /** 供应商分组展示名：动态发现优先用条目携带的 providerLabel，缺省走映射表，再退回 provider id。 */
 const PROVIDER_LABELS: Record<string, string> = {
@@ -176,7 +184,13 @@ export function VisionCard(props: VisionCardProps): ReactNode {
         <h3 style={titleStyle}>DeepEye 识图</h3>
         {keyPill}
       </div>
-      <p style={introStyle}>
+      <details style={detailsStyle}>
+        <summary style={summaryStyle}>
+          {selected !== null
+            ? `当前模型：${snapshot.fields.model.text}（${selected.providerLabel ?? selected.provider}）`
+            : `当前模型：${snapshot.fields.model.text || '（未设置）'}`}
+        </summary>
+        <p style={introStyle}>
         视觉后端配置：模型/供应商选择与字段编辑经「保存」一次写回 profile patch
         层，配置 HMR 实时生效（{snapshot.profile ?? 'web'} profile）。
       </p>
@@ -310,6 +324,7 @@ export function VisionCard(props: VisionCardProps): ReactNode {
           </div>
         </>
       )}
+      </details>
     </section>
   )
 }
