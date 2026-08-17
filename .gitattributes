@@ -1,0 +1,12 @@
+# Normalize line endings to LF in the repository.
+* text=auto eol=lf
+
+# Explicit declarations for common source formats.
+*.ts     text eol=lf
+*.js     text eol=lf
+*.mjs    text eol=lf
+*.json   text eol=lf
+*.yml    text eol=lf
+*.yaml   text eol=lf
+*.md     text eol=lf
+*.sh     text eol=lf

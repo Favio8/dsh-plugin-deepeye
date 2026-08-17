@@ -30,6 +30,9 @@ export function createVisionAdapter(
         baseUrl: config.baseUrl || undefined,
         model: effectiveModel,
         maxTokens: config.maxTokens,
+        timeoutMs: config.requestTimeout,
+        maxRetries: config.maxRetries,
+        retryDelay: config.retryDelay,
       })
 
     case 'gemini':
@@ -37,6 +40,10 @@ export function createVisionAdapter(
         apiKey,
         baseUrl: config.baseUrl || undefined,
         model: effectiveModel,
+        maxTokens: config.maxTokens,
+        timeoutMs: config.requestTimeout,
+        maxRetries: config.maxRetries,
+        retryDelay: config.retryDelay,
       })
 
     case 'custom':
@@ -46,6 +53,9 @@ export function createVisionAdapter(
         baseUrl: config.baseUrl,
         model: effectiveModel,
         maxTokens: config.maxTokens,
+        timeoutMs: config.requestTimeout,
+        maxRetries: config.maxRetries,
+        retryDelay: config.retryDelay,
       })
 
     default:

@@ -9,7 +9,9 @@
 - **原生集成** — 直接注册到 `ctx.tools`，无 MCP 中间层开销
 - **多后端** — 支持 OpenAI (GPT-4o)、Google Gemini、自定义 OpenAI-compatible 端点
 - **智能预处理** — 自动缩放过大图片、转换 JPEG 以节省 token
-- **结果缓存** — LRU 缓存减少重复 API 调用
+- **结果缓存** — LRU 缓存减少重复 API 调用（含 TTL，键覆盖后端/模型，切换后端不会误命中）
+- **友好错误处理** — 鉴权失败/限流/超时给出可执行的修复建议，不再回显原始 API 报错
+- **非阻塞剪贴板读取** — `vision_clipboard` 异步读取系统剪贴板（不卡事件循环、可取消），且能区分「剪贴板是文本」「没有内容」并给出引导
 - **System Prompt** — 自动注入提示段落，让模型知道何时使用视觉能力
 - **粘贴图片兼容** — 纯文本模型（如 DeepSeek）会话中直接粘贴图片，自动翻译成文字后交给模型（见下文 pasteCompat）
 
@@ -138,11 +140,18 @@ $env:DEEPEYE_API_KEY = "<你的智谱 API Key>"
     model: ''                     # 留空使用 provider 默认模型
     cacheEnabled: true            # 结果缓存开关
     cacheMaxSize: 200             # 缓存最大条目
+    cacheTtlSeconds: 86400        # 缓存条目有效期（秒，0 表示不过期）
     maxImageDimension: 1536     # 图片最大尺寸（超过自动缩放）
     jpegQuality: 85               # JPEG 压缩质量
     maxTokens: 4096               # OpenAI-compatible 视觉模型最大输出 token
+    requestTimeout: 30000         # 单次请求超时（毫秒）
+    maxRetries: 2                 # 瞬时失败（429/5xx/网络错误）重试次数
+    retryDelay: 1000              # 首次重试前的基础延迟（毫秒，指数退避）
+    maxImageDownloadBytes: 20971520  # URL 图片最大下载字节数
     pasteCompat: auto             # 'off' | 'auto' | 'force'，粘贴图片兼容模式
 ```
+
+> 缓存键包含「provider + baseUrl + 图片 + prompt + model」：切换后端或模型不会误命中旧缓存；条目按 `cacheTtlSeconds` 过期。
 
 ### 粘贴图片兼容（pasteCompat）
 
@@ -200,8 +209,9 @@ dsh web --patch ./examples/zhipu-glm4v.cordis.patch.yml
 
 ### 图片来源格式
 
-所有 `image_source` 参数支持三种格式：
+所有 `image_source` 参数支持四种格式：
 - **本地路径**: `/path/to/image.png` 或相对路径
+- **`file://` URL**: `file:///path/to/image.png`
 - **HTTP(S) URL**: `https://example.com/screenshot.png`
 - **Data URI**: `data:image/png;base64,iVBOR...`
 
@@ -219,10 +229,16 @@ dsh web --patch ./examples/zhipu-glm4v.cordis.patch.yml
 
 ```bash
 cd dsh-plugin-deepeye
-pnpm install
-pnpm run typecheck
-pnpm run build
+pnpm install        # 首次需安装依赖（含 sharp 原生库）
+pnpm run typecheck  # 类型检查
+pnpm test           # 单元测试（vitest）
+pnpm run build      # 构建 lib/（tsdown）
 ```
+
+> `pnpm install` 会通过 `prepare` 自动构建 `lib/`。开发期修改 `src/` 后需
+> 重新 `pnpm run build` 并重启 dsh（或热重载）才会生效；
+> 若 `sharp` 未安装，插件仍可运行，但图片不会缩放/转 JPEG（token 开销更大），
+> 启动日志会给出一次性警告。
 
 ## 架构
 
@@ -233,6 +249,9 @@ src/
 ├── engine.ts         # VisionEngine: 统一执行管道
 ├── cache.ts          # LRU 缓存
 ├── image-utils.ts    # 图片加载 + 预处理
+├── errors.ts         # 错误分类与友好提示
+├── http.ts           # 超时/重试/退避 HTTP 封装
+├── layout.ts         # 布局 JSON 健壮提取
 ├── prompts.ts        # 默认提示词
 ├── paste-compat.ts   # 粘贴图片兼容：resolveModelInfo 能力包装（通过网关准入）+ llm/stream 瀑布钩子（图片→文字翻译重放）
 └── vision/

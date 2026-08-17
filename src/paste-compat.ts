@@ -19,8 +19,10 @@
  *
  * Rewriting never mutates the frozen LOOP-built request: it reads
  * `options.messages` and constructs a fresh request whose image blocks are
- * already gone, so a replayed request naturally has nothing left to rewrite —
- * no reentrancy guard is required, and the fallback path cannot loop.
+ * already gone, so a replayed request naturally has nothing left to rewrite.
+ * As a safety net, `maybeRewrite` also refuses to replay a request that still
+ * contains image blocks (e.g. images in non-user messages), preventing an
+ * accidental reentrant loop.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {
@@ -35,7 +37,7 @@ import type { VisionEngine } from './engine.ts'
 import { PASTE_DESCRIBE_PROMPT } from './prompts.ts'
 
 /** Marker for the once-only `resolveModelInfo` patch (HMR-safe). */
-const CAPABILITY_PATCH_MARKER = Symbol('deepeye.pasteCompat.capabilityPatch')
+const CAPABILITY_PATCH_MARKER = '__deepeye.pasteCompat.capabilityPatch'
 
 /** One vision-translated image rendered as a text block. */
 const TRANSLATION_TEMPLATE = (index: number, text: string) =>
@@ -54,21 +56,45 @@ export function applyPasteCompat(
   ctx: Context,
   config: Config,
   engine: VisionEngine,
-): void {
-  patchTextOnlyCapability(ctx)
+): () => void {
+  const disposers: Array<() => void> = []
+  try {
+    const patchDispose = patchTextOnlyCapability(ctx)
+    if (patchDispose === null) {
+      // A previous plugin instance is still active (its disposer was not run).
+      // Avoid stacking a second llm/stream listener, which could translate the
+      // same image twice or create a reentrant loop.
+      console.warn(
+        '[deepeye-vision] paste-compat: resolveModelInfo is already patched by a previous instance; skipping duplicate listener registration.',
+      )
+      return () => {}
+    }
+    disposers.push(patchDispose)
+    disposers.push(ctx.on('llm/stream', function (options, next) {
+      return (async function* () {
+        const rewritten = await maybeRewrite(ctx, config, engine, options)
+        if (rewritten === null) {
+          yield* next()
+          return
+        }
+        // Replay the rewritten request through the full waterfall. It contains
+        // no image blocks, so this listener will not match it again.
+        yield* ctx.llm.stream(rewritten)
+      })()
+    }))
+  } catch (error) {
+    // Roll back if the listener registration itself fails.
+    for (const dispose of [...disposers].reverse()) dispose()
+    throw error
+  }
 
-  ctx.on('llm/stream', function (options, next) {
-    return (async function* () {
-      const rewritten = await maybeRewrite(ctx, config, engine, options)
-      if (rewritten === null) {
-        yield* next()
-        return
-      }
-      // Replay the rewritten request through the full waterfall. It contains
-      // no image blocks, so this listener will not match it again.
-      yield* ctx.llm.stream(rewritten)
-    })()
-  })
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    // Dispose listeners before restoring the monkey-patched model info.
+    for (const dispose of [...disposers].reverse()) dispose()
+  }
 }
 
 /**
@@ -86,15 +112,14 @@ export function applyPasteCompat(
  * only changes the modality *advertisement*, never model routing or request
  * payloads. Image-capable models keep their modalities untouched.
  */
-function patchTextOnlyCapability(ctx: Context): void {
+function patchTextOnlyCapability(ctx: Context): (() => void) | null {
   const llm = ctx.llm
-  if (llm === undefined) return
-  const marker = llm as unknown as Record<symbol, unknown>
-  if (marker[CAPABILITY_PATCH_MARKER] === true) return
-  marker[CAPABILITY_PATCH_MARKER] = true
+  if (llm === undefined || typeof llm.resolveModelInfo !== 'function') return null
+  const marker = llm as unknown as Record<string, unknown>
+  if (marker[CAPABILITY_PATCH_MARKER] === true) return null
 
   const original = llm.resolveModelInfo.bind(llm)
-  llm.resolveModelInfo = async (provider, model, signal) => {
+  const patched = async (provider: string, model: string, signal?: AbortSignal) => {
     const info = await original(provider, model, signal)
     if (
       info.inputModalities !== undefined &&
@@ -103,6 +128,15 @@ function patchTextOnlyCapability(ctx: Context): void {
       return { ...info, inputModalities: undefined }
     }
     return info
+  }
+  llm.resolveModelInfo = patched as typeof llm.resolveModelInfo
+  marker[CAPABILITY_PATCH_MARKER] = true
+
+  return () => {
+    if (llm.resolveModelInfo === patched) {
+      llm.resolveModelInfo = original
+    }
+    marker[CAPABILITY_PATCH_MARKER] = false
   }
 }
 
@@ -132,21 +166,40 @@ async function maybeRewrite(
       rewrittenMessages.push(message)
       continue
     }
-    const content: ContentBlock[] = []
-    for (const block of message.content) {
-      if (block.type !== 'image') {
-        content.push(block)
-        continue
-      }
-      index += 1
-      content.push(
-        await describeImage(ctx, engine, block, index, options.signal),
-      )
+    const content: ContentBlock[] = [...message.content]
+    const imageIndexes = message.content
+      .map((block, blockIndex) => block.type === 'image' ? blockIndex : -1)
+      .filter((blockIndex) => blockIndex >= 0)
+    const startIndex = index
+    const translations = await Promise.all(
+      imageIndexes.map((blockIndex, offset) =>
+        describeImage(
+          ctx,
+          engine,
+          message.content[blockIndex] as ImageBlock,
+          startIndex + offset + 1,
+          options.signal,
+        ),
+      ),
+    )
+    index += imageIndexes.length
+    for (let i = 0; i < imageIndexes.length; i += 1) {
+      content[imageIndexes[i]] = translations[i]
     }
     rewrittenMessages.push({ ...message, content })
   }
 
-  return { ...options, messages: rewrittenMessages }
+  const rewritten = { ...options, messages: rewrittenMessages }
+  if (collectImageBlocks(rewritten).length > 0) {
+    // Safety net: if a request still carries image blocks after rewriting
+    // (e.g. images in non-user messages), do NOT replay it through this same
+    // waterfall. Replaying would recursively hit this listener forever.
+    console.warn(
+      '[deepeye-vision] paste-compat: request still contains image blocks after rewrite; passing through unchanged to avoid a rewrite loop.',
+    )
+    return null
+  }
+  return rewritten
 }
 
 /** Every image block found in user messages, in request order. */
@@ -196,6 +249,14 @@ async function describeImage(
   try {
     const stored = await ctx.attachments.readImage(block.attachment, signal)
     const base64 = Buffer.from(stored.data).toString('base64')
+
+    // No usable vision backend configured: skip the doomed API attempt and
+    // fall back to the guidance text immediately (no 401 noise per paste).
+    if (signal?.aborted) throw signal.reason ?? new Error('Aborted')
+    if (!engine.isConfigured()) {
+      throw new Error('vision backend is not configured (no API key)')
+    }
+
     const text = await engine.runRaw(
       base64,
       stored.ref.mediaType,
@@ -205,6 +266,9 @@ async function describeImage(
     )
     return { type: 'text', text: TRANSLATION_TEMPLATE(index, text) }
   } catch (error) {
+    // User cancelled the stream: propagate so the request aborts cleanly
+    // instead of injecting a fallback block into a cancelled turn.
+    if (signal?.aborted) throw error
     console.warn(
       '[deepeye-vision] paste-compat: failed to translate pasted image:',
       error,

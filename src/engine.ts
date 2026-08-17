@@ -2,13 +2,14 @@
  * DeepEye vision execution engine.
  *
  * Encapsulates the full pipeline: parse source → preprocess → cache check
- * → call adapter → cache write. Shared by all five vision tools.
+ * → call adapter → cache write. Shared by all vision tools.
  */
 import type { Config } from './config.ts'
 import { resolveApiKey } from './config.ts'
 import { VisionCache } from './cache.ts'
 import { parseImageSource, preprocessImage } from './image-utils.ts'
 import { createVisionAdapter } from './vision/factory.ts'
+import { isVisionError, VisionError, messageOf } from './errors.ts'
 
 export class VisionEngine {
   private readonly cache: VisionCache
@@ -18,7 +19,29 @@ export class VisionEngine {
   constructor(config: Config) {
     this.config = config
     this.apiKey = resolveApiKey(config)
-    this.cache = new VisionCache(config.cacheMaxSize)
+    this.cache = new VisionCache(config.cacheMaxSize, config.cacheTtlSeconds)
+  }
+
+  /**
+   * Whether this backend can be used with the current config.
+   * OpenAI-compatible local endpoints may be keyless, so only Gemini strictly
+   * requires a key; the adapters themselves still surface auth errors when the
+   * selected service rejects a missing/invalid key.
+   */
+  isConfigured(): boolean {
+    if (this.config.provider === 'gemini') return this.apiKey.length > 0
+    // OpenAI without a key is only usable through a custom/proxy base URL
+    // (e.g. Ollama/vLLM); the official endpoint will reject it anyway.
+    if (this.config.provider === 'openai') {
+      return this.apiKey.length > 0 || this.config.baseUrl.length > 0
+    }
+    // Custom OpenAI-compatible endpoints may be keyless.
+    return true
+  }
+
+  /** Backend identity used in cache keys: provider|baseUrl. */
+  private endpointIdentity(): string {
+    return `${this.config.provider}|${this.config.baseUrl}`
   }
 
   /**
@@ -36,8 +59,14 @@ export class VisionEngine {
     modelOverride?: string,
     signal?: AbortSignal,
   ): Promise<string> {
-    // 1. Parse image source
-    const { base64Data, mimeType } = await parseImageSource(imageSource)
+    // 1. Parse image source (classified VisionError on failure)
+    const { base64Data, mimeType } = await parseImageSource(imageSource, {
+      timeoutMs: this.config.requestTimeout,
+      maxBytes: this.config.maxImageDownloadBytes,
+      maxRetries: this.config.maxRetries,
+      retryDelay: this.config.retryDelay,
+      signal,
+    })
 
     return this.runRaw(base64Data, mimeType, prompt, modelOverride, signal)
   }
@@ -67,21 +96,36 @@ export class VisionEngine {
       this.config.jpegQuality,
     )
 
-    // 3. Check cache
+    // 3. Cache lookup (key covers backend identity, image, prompt, model)
     const effectiveModel = modelOverride || this.config.model || ''
+    const cacheKey = VisionCache.computeKey(
+      this.endpointIdentity(),
+      processedData,
+      prompt,
+      effectiveModel,
+    )
     if (this.config.cacheEnabled) {
-      const cacheKey = VisionCache.computeKey(processedData, prompt, effectiveModel)
       const cached = this.cache.get(cacheKey)
       if (cached !== undefined) return cached
     }
 
     // 4. Call vision adapter
     const adapter = createVisionAdapter(this.config, this.apiKey, modelOverride)
-    const result = await adapter.describe(processedData, processedMime, prompt, signal)
+    let result: string
+    try {
+      result = await adapter.describe(processedData, processedMime, prompt, signal)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      if (isVisionError(error)) throw error
+      // Unexpected non-classified failure: keep it actionable but never crash.
+      throw new VisionError('internal', `视觉分析失败：${messageOf(error)}`, {
+        cause: error,
+        context: `${this.config.provider}/${effectiveModel || '(default)'}`,
+      })
+    }
 
     // 5. Write to cache
     if (this.config.cacheEnabled) {
-      const cacheKey = VisionCache.computeKey(processedData, prompt, effectiveModel)
       this.cache.set(cacheKey, result)
     }
 

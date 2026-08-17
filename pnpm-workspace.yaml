@@ -1,3 +1,5 @@
+allowBuilds:
+  esbuild: true
 # pnpm ≥11 对新发布包默认启用 minimumReleaseAge 冷却；以下条目是本地
 # 开发安装时 pnpm 自动确认的豁免清单，保证 fresh clone 后 pnpm install 顺畅。
 # sharp 自 0.35 起不含 install 生命周期脚本，无需 allowBuilds 审批。

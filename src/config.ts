@@ -31,12 +31,22 @@ export interface Config {
   cacheEnabled: boolean
   /** Max cache entries before eviction. */
   cacheMaxSize: number
+  /** Cache entry lifetime in seconds (0 disables TTL). */
+  cacheTtlSeconds: number
   /** Max image dimension (px). Larger images are resized before sending. */
   maxImageDimension: number
   /** JPEG quality for preprocessing (1-100). */
   jpegQuality: number
   /** Maximum tokens returned by OpenAI-compatible vision endpoints. */
   maxTokens: number
+  /** Timeout in milliseconds for outgoing HTTP requests. */
+  requestTimeout: number
+  /** Number of retries for transient HTTP failures (429/5xx/network errors). */
+  maxRetries: number
+  /** Base delay in milliseconds before the first retry (exponential backoff). */
+  retryDelay: number
+  /** Maximum bytes accepted when downloading an image from an HTTP(S) URL. */
+  maxImageDownloadBytes: number
   /**
    * Paste-compat mode: how pasted image attachments are handled before they
    * reach the LLM. DSH stores pasted images as durable attachments and puts an
@@ -60,7 +70,17 @@ export const Config: z<Config> = z.object({
   model: z.string().default('')
     .description('Vision model name; empty uses the provider default'),
   cacheEnabled: z.boolean().default(true),
+  requestTimeout: z.number().default(30000)
+    .description('Timeout in milliseconds for outgoing HTTP requests'),
+  maxRetries: z.number().default(2)
+    .description('Number of retries for transient HTTP failures (429/5xx/network errors)'),
+  retryDelay: z.number().default(1000)
+    .description('Base delay in milliseconds before the first retry (exponential backoff)'),
+  maxImageDownloadBytes: z.number().default(20 * 1024 * 1024)
+    .description('Maximum bytes accepted when downloading an image from an HTTP(S) URL'),
   cacheMaxSize: z.number().default(200),
+  cacheTtlSeconds: z.number().default(24 * 60 * 60)
+    .description('Cache entry lifetime in seconds (0 disables TTL)'),
   maxImageDimension: z.number().default(1536),
   jpegQuality: z.number().default(85),
   maxTokens: z.number().default(4096)
