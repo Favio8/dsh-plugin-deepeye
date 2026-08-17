@@ -185,6 +185,11 @@ function buildTestConfig(patch: DeepeyePatchConfig): Config {
     maxImageDimension: num('maxImageDimension', 1536),
     jpegQuality: num('jpegQuality', 85),
     maxTokens: num('maxTokens', 4096),
+    cacheTtlSeconds: num('cacheTtlSeconds', 24 * 60 * 60),
+    requestTimeout: num('requestTimeout', 30000),
+    maxRetries: num('maxRetries', 2),
+    retryDelay: num('retryDelay', 1000),
+    maxImageDownloadBytes: num('maxImageDownloadBytes', 20 * 1024 * 1024),
     pasteCompat: 'off',
   }
 }

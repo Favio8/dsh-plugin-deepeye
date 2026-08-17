@@ -412,7 +412,7 @@ function applyPlugin(ctx: Context, config: Config, disposers: Array<() => void>)
         return `剪贴板图片分析结果：\n${result}`
       },
     }),
-  )
+  ))
 
   // ─── Settings card API (config read/write + model manifest) ───────────
   // Mounted when the host provides a web server (web profile combo):
@@ -449,7 +449,6 @@ interface WebServerLike {
     handler: (req: HttpReqLike, res: HttpResLike) => void | Promise<void>
   }): () => void
 }
-}
 
 /**
  * Public Cordis entry point.
@@ -465,7 +464,6 @@ export function apply(ctx: Context, config: Config) {
   } catch (error) {
     for (const dispose of [...disposers].reverse()) dispose()
     throw error
-  }
   }
 }
 
