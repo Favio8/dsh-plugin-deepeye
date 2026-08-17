@@ -4,7 +4,7 @@
   "description": "DeepSeek Harness native plugin: vision capabilities for text-only LLMs (describe, OCR, VQA, layout analysis, clipboard)",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Favio8/dsh-plugin-deepeye.git"
+    "url": "git+https://github.com/Favio8/dsh-plugin-deepeye.git"
   },
   "homepage": "https://github.com/Favio8/dsh-plugin-deepeye#readme",
   "bugs": {
